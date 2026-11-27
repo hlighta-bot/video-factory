@@ -54,15 +54,15 @@ sudo apt-get install ffmpeg espeak-ng
   --image-provider sensenova
 ```
 
-`--provider` 也支持 `gemini` 和 `zhipu`；`mock` 适合不调用在线模型的流程演练。`zhipu` 走智谱开放平台，默认文本模型 `glm-4.7-flash`（200K 上下文，输入/输出/缓存均免费），需在 `.env` 填 `ZHIPU_API_KEY`。`--provider` 的默认值取 `STORY_PROVIDER`，未设置时为 `mock`；本项目 `.env` 设 `STORY_PROVIDER=gemini`，即编故事默认使用 `gemini-3.1-flash-lite`（改用智谱时把该值改成 `zhipu` 即可）。输出目录必须为空，以免覆盖已有产物。
+`--provider` 也支持 `gemini`、`zhipu` 和 `grok`；`mock` 适合不调用在线模型的流程演练。`zhipu` 走智谱开放平台，默认文本模型 `glm-4.7-flash`（200K 上下文，输入/输出/缓存均免费），需在 `.env` 填 `ZHIPU_API_KEY`。`grok` 走 xAI OpenAI 兼容接口，默认模型 `grok-3`，需在 `.env` 填 `GROK_API_KEY`。`--provider` 的默认值取 `STORY_PROVIDER`，未设置时为 `mock`；本项目 `.env` 未设置 `STORY_PROVIDER`，实际默认 `mock`（`.env.example` 模板预设 `STORY_PROVIDER=zhipu`，即智谱 `glm-4.7-flash`）。输出目录必须为空，以免覆盖已有产物。
 
 先确认本机完整链路可启动时，可用 `--provider mock --tts espeak` 生成本地演练成片。要生成 AI 文案，选择 `openai` 或 `gemini`，并在项目 `.env` 中填入对应 API key；环境模板见 `.env.example`。
 
 默认使用 Audio8 TTS。需能访问本机 Audio8（默认 `127.0.0.1:8024`）和 tts-hub（默认 `127.0.0.1:18084`）；缺服务时会尝试运行本机启动脚本，且请求禁用 Edge 回退。可通过 `AUDIO8_SERVICE_URL`、`TTS_HUB_URL`、`AUDIO8_VOICE` 配置服务和音色。`--tts auto` 会在 Audio8 不可用时回退到 eSpeak；`--tts espeak` 可显式选择离线语音，声音较机械。Audio8 不支持 pitch，运行清单会注明该限制。
 
-`--image-provider` 可选 `sensenova`、`zhipu`（CogView-3-Flash）或 `auto`，为每个分镜单独生成一张 16:9 插画，保存在输出目录的 `.images/`，并使用电影式镜头运动渲染。CLI 默认值取 `IMAGE_PROVIDER`，本项目 `.env` 设 `IMAGE_PROVIDER=zhipu`，即出图默认使用 CogView-3-Flash；显式传 `none` 则退回本地程序化画面和素材解析。
+`--image-provider` 可选 `sensenova`、`zhipu`（CogView-3-Flash）或 `auto`，为每个分镜单独生成一张 16:9 插画，保存在输出目录的 `.images/`，并使用电影式镜头运动渲染。CLI 默认值取 `IMAGE_PROVIDER`，本项目 `.env` 未设置 `IMAGE_PROVIDER`，实际默认 `none`（`.env.example` 模板预设 `IMAGE_PROVIDER=zhipu`，即 CogView-3-Flash）；显式传 `none` 则退回本地程序化画面和素材解析。
 
-- `sensenova`：SenseNova U1.5 Lite，原生 2048x1152 16:9。需要 `.env` 中现有的 `OPENAI_API_KEY` / `OPENAI_BASE_URL` SenseNova 配置，也可用 `SENSENOVA_API_KEY` / `SENSENOVA_BASE_URL` 单独配置；模型可通过 `SENSENOVA_IMAGE_MODEL` 覆盖。
+- `sensenova`：SenseNova U1.5 Lite，默认 1024x576（16:9）。需要 `.env` 中现有的 `OPENAI_API_KEY` / `OPENAI_BASE_URL` SenseNova 配置，也可用 `SENSENOVA_API_KEY` / `SENSENOVA_BASE_URL` 单独配置；模型可通过 `SENSENOVA_IMAGE_MODEL` 覆盖，尺寸通过 `SENSENOVA_IMAGE_SIZE` 覆盖（须为 32 的倍数且长宽比 ≤ 3）。
 - `zhipu`：智谱 CogView-3-Flash（免费档），请求 1440x720 后居中裁切到 1280x720 以匹配 16:9。需要 `ZHIPU_API_KEY`（`open.bigmodel.cn` 开放平台），可用 `ZHIPU_IMAGE_MODEL`、`ZHIPU_IMAGE_SIZE`、`ZHIPU_IMAGE_CROP`（设为 `off` 保留 2:1 原图）、`ZHIPU_BASE_URL`、`ZHIPU_IMAGE_TIMEOUT`、`ZHIPU_IMAGE_RETRIES` 覆盖。
 - `auto`：先试 `sensenova`，若**首帧生成失败**（缺 key、超时、报错）则整体降级到 `zhipu`。成片一旦接受第一张图就锁定该 provider，后续分镜失败会直接报错，绝不中途混用两个模型，避免全片画风撕裂。
 
@@ -121,12 +121,12 @@ sudo apt-get install ffmpeg espeak-ng
 - 生成确定性 SRT
 - 调用视频管线渲染最终 MP4
 
-常见输出文件会出现在 `--output` 指向的目录中，例如：
+常见输出文件会出现在 `--output` 指向的目录中，例如（`NAME` 为输出目录名，如 `my-video`）：
 
 - `output/my-video/scene.json`
 - `output/my-video/.images/scene-01.png` (SenseNova 选项开启时)
-- `output/my-video/whiteboard.mp4`
-- `output/my-video/final.mp4`
+- `output/my-video/NAME-render.mp4`
+- `output/my-video/NAME-final.mp4`
 
 > 如果只想要画面，不想带语音，可以加 `--render-only`。
 
@@ -216,12 +216,12 @@ sudo apt-get install ffmpeg espeak-ng
 
 - `--output`：输出目录
 - `--renderer`：渲染器，默认 `auto`
-- `--tts`：TTS 提供商；不传时由 `--voice-profile` 决定（`auto` → 中文走 Audio8、英文走 Edge）。也可显式指定 `audio8`、`auto`（失败后切换到 eSpeak）、`edge`、`espeak` 或 `piper`
+- `--tts`：TTS 提供商；不传时由 `--voice-profile` 决定（`auto` → 中文走 `zh-cn-natural`、英文走 `en-us-narrator`，两者均为 Audio8）。也可显式指定 `audio8`、`auto`（失败后切换到 eSpeak）、`edge`、`espeak` 或 `piper`
 - `--voice-profile`：配音档案，默认 `auto`；英文成片建议 `en-us-narrator`（美式纪录片男声）、`en-us-warm-female`、`en-gb-narrator`；离线可用 `en-us-local-narrator` / `en-gb-local-narrator`（Piper）
 - `--voice` / `--voice-rate` / `--voice-pitch`：覆盖档案里的音色、语速（如 `-4%`）、音高（如 `-2Hz`）
 - `--list-voices`：列出全部配音档案后退出
 - `--visual-setting`：全片视觉设定，`auto`（默认，按 SRT 自动生成）| `off` | 已有的 JSON 文件路径
-- `--image-provider`：`none` | `sensenova` | `zhipu` | `auto`（首帧失败时 sensenova→zhipu 降级并锁定单一 provider），默认取 `.env` 的 `IMAGE_PROVIDER`（本项目为 `zhipu`，即 CogView-3-Flash），为每个场景生成插画
+- `--image-provider`：`none` | `sensenova` | `zhipu` | `auto`（首帧失败时 sensenova→zhipu 降级并锁定单一 provider），默认取 `.env` 的 `IMAGE_PROVIDER`（本项目未设置，实际默认 `none`；`.env.example` 预设 `zhipu`），为每个场景生成插画
 - `--asset-root`：额外资产根目录，可重复传多次
 - `--render-only`：只渲染画面，不做音频合成
 - `--srt-output`：自定义 SRT 文件名或路径
@@ -230,12 +230,12 @@ sudo apt-get install ffmpeg espeak-ng
 
 - `--output`：输出目录
 - `--renderer`：渲染器，默认 `auto`
-- `--tts`：TTS 提供商；不传时由 `--voice-profile` 决定（`auto` → 中文走 Audio8、英文走 Edge）。也可显式指定 `audio8`、`auto`（失败后切换到 eSpeak）、`edge`、`espeak` 或 `piper`
+- `--tts`：TTS 提供商；不传时由 `--voice-profile` 决定（`auto` → 中文走 `zh-cn-natural`、英文走 `en-us-narrator`，两者均为 Audio8）。也可显式指定 `audio8`、`auto`（失败后切换到 eSpeak）、`edge`、`espeak` 或 `piper`
 - `--voice-profile`：配音档案，默认 `auto`；英文成片建议 `en-us-narrator`（美式纪录片男声）、`en-us-warm-female`、`en-gb-narrator`；离线可用 `en-us-local-narrator` / `en-gb-local-narrator`（Piper）
 - `--voice` / `--voice-rate` / `--voice-pitch`：覆盖档案里的音色、语速（如 `-4%`）、音高（如 `-2Hz`）
 - `--list-voices`：列出全部配音档案后退出
 - `--visual-setting`：全片视觉设定，`auto`（默认，按 SRT 自动生成）| `off` | 已有的 JSON 文件路径
-- `--image-provider`：`none` | `sensenova` | `zhipu` | `auto`（首帧失败时 sensenova→zhipu 降级并锁定单一 provider），默认取 `.env` 的 `IMAGE_PROVIDER`（本项目为 `zhipu`，即 CogView-3-Flash），为每个场景生成插画
+- `--image-provider`：`none` | `sensenova` | `zhipu` | `auto`（首帧失败时 sensenova→zhipu 降级并锁定单一 provider），默认取 `.env` 的 `IMAGE_PROVIDER`（本项目未设置，实际默认 `none`；`.env.example` 预设 `zhipu`），为每个场景生成插画
 - `--image`：手动指定图片
 - `--asset-root`：额外资产根目录，可重复传多次
 - `--render-only`：只渲染画面
@@ -252,10 +252,10 @@ sudo apt-get install ffmpeg espeak-ng
 
 | 档案 | 语言/后端 | 音色 | 适用 |
 | --- | --- | --- | --- |
-| `en-us-narrator`（英文默认） | en-US / Edge | en-US-AndrewNeural | 纪录片、科普、故事旁白，欧美受众接受度最高 |
-| `en-us-warm-female` | en-US / Edge | en-US-AvaNeural | 童话、口播、温暖叙事 |
-| `en-us-bright-female` | en-US / Edge | en-US-AriaNeural | 短视频快节奏开场 |
-| `en-gb-narrator` | en-GB / Edge | en-GB-RyanNeural | 历史文化类叙述 |
+| `en-us-narrator`（英文默认） | en-US / Audio8 | default | 纪录片、科普、故事旁白，欧美受众接受度最高 |
+| `en-us-warm-female` | en-US / Audio8 | default | 童话、口播、温暖叙事 |
+| `en-us-bright-female` | en-US / Audio8 | default | 短视频快节奏开场 |
+| `en-gb-narrator` | en-GB / Audio8 | default | 历史文化类叙述 |
 | `en-us-local-narrator` | en-US / Piper | en_US-ryan-high | 无网络时离线合成 |
 | `en-gb-local-narrator` | en-GB / Piper | en_GB-northern_english_male-medium | 离线 + 英式口音 |
 | `zh-cn-natural`（中文默认） | zh-CN / Audio8 | default | 中文成片，保持历史默认 |

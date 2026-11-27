@@ -9,6 +9,7 @@ import tempfile
 import time
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from merge_scenes import main as merge_scenes_main
@@ -1217,6 +1218,64 @@ def _voice_profile_state(voice_config):
     }
 
 
+def _scene_narration_text(scene: Any) -> str:
+    """Return the primary narration text of a planned scene."""
+    narration = str(getattr(scene, "narration", "") or "")
+    if narration.strip():
+        return " ".join(narration.split())
+    return " ".join(
+        str(item.get("text", "")) for item in (getattr(scene, "subtitles", None) or [])
+    )
+
+
+def _build_scene_context(
+    planned_scenes: list[Any],
+    index: int,
+    *,
+    scene_visual: dict | None = None,
+) -> dict | None:
+    """Build per-scene context anchoring the frame to its neighbours.
+
+    Args:
+        planned_scenes: the full ordered list of planned scenes.
+        index: 0-based index of the current scene within ``planned_scenes``.
+        scene_visual: optional enhanced scene_visual plan; when present its
+            per-scene semantic overrides the rule-based fallback.
+
+    Returns:
+        dict with ``previous`` / ``next`` narration and, when available, a
+        ``semantic`` dict for the current scene. Returns None when no context
+        can be provided (no neighbours and no semantic), so the prompt builder
+        keeps its legacy behaviour.
+    """
+    previous = ""
+    following = ""
+    if index > 0:
+        previous = _scene_narration_text(planned_scenes[index - 1])
+    if index + 1 < len(planned_scenes):
+        following = _scene_narration_text(planned_scenes[index + 1])
+
+    semantic = None
+    if scene_visual:
+        try:
+            from story.enhanced_story import scene_semantic_for
+
+            semantic = scene_semantic_for(scene_visual, index)
+        except (ImportError, ValueError, TypeError):
+            semantic = None
+
+    if not previous and not following and semantic is None:
+        return None
+    context: dict = {}
+    if previous:
+        context["previous"] = previous
+    if following:
+        context["next"] = following
+    if semantic:
+        context["semantic"] = semantic
+    return context
+
+
 def _run_pipeline(
     srt_path,
     output_dir=None,
@@ -1236,6 +1295,7 @@ def _run_pipeline(
     voice_rate=None,
     voice_pitch=None,
     visual_setting_mode="auto",
+    scene_visual=None,
 ):
     """执行一次流水线；把阶段与产物写入 state 供产物清单使用。"""
     if state is None:
@@ -1430,7 +1490,12 @@ def _run_pipeline(
         for index, planned in enumerate(planned_scenes, start=1):
             _stage("image_generation")
             image_target = image_dir / f"scene-{index:02d}.png"
-            image_prompt = build_scene_image_prompt(planned, visual_setting)
+            scene_context = _build_scene_context(
+                planned_scenes, index - 1, scene_visual=scene_visual
+            )
+            image_prompt = build_scene_image_prompt(
+                planned, visual_setting, scene_context=scene_context
+            )
             reused = False
             if image_target.is_file():
                 from image_generation.sensenova import _validate_png
@@ -2621,6 +2686,7 @@ def main(
     voice_rate=None,
     voice_pitch=None,
     visual_setting_mode="auto",
+    scene_visual=None,
 ):
     """M4-3 包装层：保持既有调用契约，额外产出产物清单与失败诊断。"""
     if resume and image_provider_name == "none":
@@ -2667,6 +2733,7 @@ def main(
             voice_rate=voice_rate,
             voice_pitch=voice_pitch,
             visual_setting_mode=visual_setting_mode,
+            scene_visual=scene_visual,
         )
         _write_run_diagnostics(
             resolved_output,

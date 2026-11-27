@@ -33,6 +33,7 @@ from video_pipeline import (
     _assert_targets_do_not_exist,
     main as run_video_pipeline,
 )
+from story.enhanced_story import export_scene_visual, load_scene_visual
 
 
 def _load_story(story_path: Path) -> dict:
@@ -79,6 +80,11 @@ def main_cli(argv=None) -> int:
     parser.add_argument("--srt-output", help="Generated SRT filename or full path")
     parser.add_argument("--chars-per-second", type=float, default=DEFAULT_CHARS_PER_SECOND)
     parser.add_argument("--pause-ms", type=int, default=DEFAULT_PAUSE_MS)
+    parser.add_argument(
+        "--scene-visual",
+        default=None,
+        help="Optional enhanced scene_visual JSON path; forwarded to video_pipeline",
+    )
     args = parser.parse_args(argv)
 
     if args.image and args.image_provider != "none":
@@ -133,6 +139,7 @@ def main_cli(argv=None) -> int:
         )
         print(f"[ok] story -> srt: {srt_path}")
 
+    scene_visual = load_scene_visual(args.scene_visual) if args.scene_visual else None
     try:
         run_video_pipeline(
             str(srt_path),
@@ -150,6 +157,7 @@ def main_cli(argv=None) -> int:
             voice_rate=args.voice_rate,
             voice_pitch=args.voice_pitch,
             visual_setting_mode=args.visual_setting,
+            scene_visual=scene_visual,
         )
     except Exception as exc:
         print(f"[err] video pipeline failed: {exc}")

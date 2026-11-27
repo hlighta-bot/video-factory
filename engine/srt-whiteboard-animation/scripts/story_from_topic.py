@@ -55,6 +55,11 @@ from typing import Sequence
 
 from image_generation import IMAGE_PROVIDER_NAMES, default_image_provider
 from story.config import load_project_env
+from story.enhanced_story import (
+    EnhancedStoryError,
+    export_scene_visual,
+    generate_enhanced_story,
+)
 from story.generator import generate_story
 from story.router import create_story_provider
 from story_pipeline import main_cli as story_pipeline_main
@@ -172,6 +177,18 @@ def build_story_json(topic: str, provider_name: str) -> dict:
     return generate_story(topic, provider, provider_name=provider_name)
 
 
+def _generate_enhanced_story(topic: str, provider_name: str) -> dict:
+    """Two-stage enhanced story generation, delegating to enhanced_story.
+
+    Reuses create_story_provider so no provider logic is duplicated; the
+    enhanced module wraps it with ScriptLLM (truncation detection + retry).
+    """
+    provider = create_story_provider(provider_name)
+    return generate_enhanced_story(
+        topic, provider, provider_name=provider_name, temperature=0.0
+    )
+
+
 def write_story_json(story: dict, path: Path, *, allow_overwrite: bool) -> None:
     """Write story JSON to disk, refusing to clobber existing files."""
     if not allow_overwrite and path.exists():
@@ -202,6 +219,7 @@ def _dispatch_to_video_pipeline(
     resume: bool = False,
     voice_profile: str = "auto",
     visual_setting: str = "auto",
+    scene_visual_path: str | None = None,
 ) -> int:
     """Call story_pipeline.main_cli with the flags this CLI exposes.
 
@@ -238,6 +256,8 @@ def _dispatch_to_video_pipeline(
         argv += ["--image", image]
     if resume:
         argv.append("--resume")
+    if scene_visual_path is not None:
+        argv += ["--scene-visual", scene_visual_path]
     argv += ["--voice-profile", voice_profile, "--visual-setting", visual_setting]
     return story_pipeline_main(argv)
 
@@ -380,6 +400,16 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Resume an interrupted run from its existing story.json, SRT, and valid SenseNova images",
     )
+    parser.add_argument(
+        "--enhance",
+        action="store_true",
+        help=(
+            "Generate the story in two stages (structure design + scene writing) "
+            "with per-scene visual planning, then forward scene_visual to the "
+            "image pipeline. Improves story causality, visual continuity, and "
+            "story-image association."
+        ),
+    )
     return parser
 
 
@@ -448,12 +478,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"directory ({exc}). Choose a different --output-dir."
         ) from exc
 
+    scene_visual_path: str | None = None
     if args.resume:
         print(f"[resume] reuse Story: {story_path}")
     else:
         try:
-            story = build_story_json(args.topic.strip(), args.provider)
-        except Exception as exc:  # noqa: BLE001 - top-level CLI error reporting
+            if args.enhance:
+                enhanced = _generate_enhanced_story(args.topic.strip(), args.provider)
+                story = enhanced["story"]
+                scene_visual = enhanced["scene_visual"]
+                scene_visual_path = str(output_dir / "scene-visual.json")
+                export_scene_visual(scene_visual, scene_visual_path)
+            else:
+                story = build_story_json(args.topic.strip(), args.provider)
+        except (EnhancedStoryError, Exception) as exc:  # noqa: BLE001
             print(f"[err] story generation failed: {exc}", file=sys.stderr)
             return 1
 
@@ -484,6 +522,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         resume=args.resume,
         voice_profile=args.voice_profile,
         visual_setting=args.visual_setting,
+        scene_visual_path=scene_visual_path,
     )
     if exit_code != 0:
         print(f"[err] downstream pipeline exited with code {exit_code}", file=sys.stderr)

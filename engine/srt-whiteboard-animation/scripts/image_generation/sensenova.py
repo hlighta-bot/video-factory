@@ -185,7 +185,12 @@ def _validate_png(path: Path) -> None:
         raise RuntimeError(f"SenseNova returned an unreadable PNG: {exc}") from exc
 
 
-def build_scene_image_prompt(scene: Any, visual_setting: Any = None) -> str:
+def build_scene_image_prompt(
+    scene: Any,
+    visual_setting: Any = None,
+    *,
+    scene_context: dict | None = None,
+) -> str:
     """Translate scene fields into a stable, caption-free illustration prompt.
 
     Args:
@@ -193,6 +198,11 @@ def build_scene_image_prompt(scene: Any, visual_setting: Any = None) -> str:
         visual_setting: optional film-wide ``VisualSetting``. When provided, its
             block is prepended so culture, era, cast and style stay identical
             across every scene instead of being re-guessed per request.
+        scene_context: optional dict with ``previous`` / ``next`` narration text
+            and a ``semantic`` dict (subject/environment/action/objects). When
+            given, the scene is anchored to its neighbours so consecutive frames
+            stay narratively continuous, and the explicit semantic overrides the
+            rule-based fallback that otherwise degrades abstract Chinese lines.
     """
     visual = scene.visual or {}
     visual_plan = visual.get("visual_plan") or {}
@@ -202,6 +212,20 @@ def build_scene_image_prompt(scene: Any, visual_setting: Any = None) -> str:
     environment = str(semantic.get("environment") or visual_plan.get("environment") or "")
     action = str(semantic.get("action") or visual_plan.get("action") or "")
     narration = " ".join(str(scene.narration or "").split())
+
+    # Enhanced scene-level visual planning wins over the rule-based semantic:
+    # it carries concrete subject/environment/action/objects produced by the
+    # multi-stage story pipeline, so abstract or complex Chinese narration no
+    # longer degrades to the generic "scene"/"story" placeholder.
+    ctx = scene_context or {}
+    ctx_semantic = ctx.get("semantic") or {}
+    if isinstance(ctx_semantic, dict):
+        subject = str(ctx_semantic.get("subject") or subject or "")
+        objects = ctx_semantic.get("objects") or objects
+        environment = str(ctx_semantic.get("environment") or environment or "")
+        action = str(ctx_semantic.get("action") or action or "")
+    previous = " ".join(str(ctx.get("previous") or "").split())
+    following = " ".join(str(ctx.get("next") or "").split())
 
     scene_details = narration or " ".join(
         str(item.get("text", "")) for item in (scene.subtitles or [])
@@ -220,6 +244,18 @@ def build_scene_image_prompt(scene: Any, visual_setting: Any = None) -> str:
     semantic_hint = "; ".join(facts)
     scene_text = " ".join([description, semantic_hint])
 
+    # Adjacent-scene anchoring: when the enhanced pipeline supplies the previous
+    # and following narration, inject them so each frame is drawn as one moment
+    # of a continuous event flow rather than an isolated illustration.
+    continuity = ""
+    if previous or following:
+        continuity_bits = []
+        if previous:
+            continuity_bits.append(f"preceding scene (just happened): {previous}")
+        if following:
+            continuity_bits.append(f"following scene (comes next): {following}")
+        continuity = "Narrative continuity: " + "; ".join(continuity_bits) + ". "
+
     parts = []
     if visual_setting is not None:
         parts.append(visual_setting.render(scene_text))
@@ -235,6 +271,7 @@ def build_scene_image_prompt(scene: Any, visual_setting: Any = None) -> str:
         + consistency
         + f"Depict this scene faithfully: {description}. "
         f"Visual guidance: {semantic_hint or 'clear central subject and readable environment'}. "
-        "Do not include any text, letters, captions, subtitles, labels, borders, logos, or watermarks."
+        + continuity
+        + "Do not include any text, letters, captions, subtitles, labels, borders, logos, or watermarks."
     )
     return "\n".join(parts)

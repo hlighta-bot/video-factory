@@ -323,6 +323,14 @@ def _build_chat_provider(name: str):
         if not key:
             raise RuntimeError("OPENAI_API_KEY / SENSENOVA_API_KEY not configured")
         return provider
+    if name == "grok":
+        from story.grok_provider import GrokChatProvider
+
+        provider = GrokChatProvider(load_env=True)
+        key = getattr(provider, "_api_key", "")
+        if not key:
+            raise RuntimeError("GROK_API_KEY not configured")
+        return provider
     raise RuntimeError(f"unknown visual setting provider: {name}")
 
 

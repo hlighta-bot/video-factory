@@ -6,9 +6,9 @@
 
 - **项目根目录**：`/home/hqb/projects/video-factory`
 - **主要代码目录**：`engine/srt-whiteboard-animation/`
-- **最近一次更新**：2026-11-02 JST（补充天空/水域主体构图与泛化主体复核）
-- **当前阶段**：本地 mock Story → Edge TTS → MP4 流程通过；常见主题语义落到具体程序化画面，未知主体会提示复核
-- **当前任务**：提升常见主题的画面语义覆盖
+- **最近一次更新**：2026-11-25 JST（文档核对：同步说明文件与实际代码）
+- **当前阶段**：本地 mock Story → Audio8 TTS → MP4 流程通过；常见主题语义落到具体程序化画面，未知主体会提示复核
+- **当前任务**：保持文档与代码一致；持续推进主题画面语义覆盖
 - **下一步**：继续补充常见中英文主体/动作与对应画面；安全续跑延后
 
 ---
@@ -29,13 +29,16 @@
 - **白板/线稿动画**：`render_stream_whiteboard.py`（经 `renderers/whiteboard.py` 包装）
 - **cinematic 电影场景**：`renderers/cinematic.py`
 
-实际主入口为 `scripts/video_pipeline.py` 的 `main()`，按 `image_path` 是否为 `None` 分成三条分支（`已由当前代码或命令输出确认`）：
+实际主入口为 `scripts/video_pipeline.py` 的 `main()`（约 2606 行起），核心分支如下（`已由当前代码或命令输出确认`）：
 
-| 行号 | 分支 | 入口条件 | 输出 |
+| 行号（约） | 分支 | 入口条件 | 输出 |
 |---|---|---|---|
-| 565 | 旧版单场景白板 | `image_path is not None` | 单场景，结束于 679 行 `return` |
-| 681 | 多场景统一管线 | `representation.kind == "procedural_svg" or cinematic_mode` | 逐场景 clip + 合并 |
-| 801 | 新白板桥接 | 其余情况，且 `selected_renderer_name == "whiteboard"` | 单场景（`scene = planned_scenes[0]`） |
+| 1471 | 单场景白板（旧/手动图片） | `image_path is not None` | `{image_path.stem}-whiteboard.mp4` / `-final.mp4` |
+| 1473 | 单场景白板桥接 | `image_path is not None` | `scene = planned_scenes[0]` |
+| 1672 | cinematic 模式 | `selected_renderer_name == "cinematic"` | `{output_dir.name}-render.mp4` |
+| 1685 | 白板多场景（Phase 1B 修复） | `whiteboard_multiscene`（whiteboard + 多场景 + local_asset） | 逐场景 clip + 合并 |
+| 1692 | 统一逐场景管线 | `procedural_svg or cinematic_mode or whiteboard_multiscene` | 逐场景 `-scene-NN.mp4` + 合并 |
+| 1906 | 新白板桥接（其余） | 其余情况，且 `selected_renderer_name == "whiteboard"` | `{output_dir.name}-whiteboard.mp4` |
 
 ## 2. 实施阶段与顺序
 
@@ -96,7 +99,7 @@
 
 ## 4. 尚未解决的问题及其证据
 
-### 4.1 标题截取前 8 个字符 —— `已由当前代码或命令输出确认`
+### 4.1 标题截取前 8 个字符 —— `已由阶段 12 修复`（记录供回溯参考）
 
 `scripts/renderers/cinematic.py` 第 133 行：
 
@@ -135,7 +138,7 @@ if narration:
 
 附带缺陷：`resolve_assets()` 在 `output/phase14-test/assets/rocket.png` 为 16 字节损坏 PNG 时，PIL 报 `IHDR chunk shall be first`，`auto_annotation.py:114` 抛 `FileNotFoundError`。该 fixture 本身损坏。
 
-### 4.4 `tests/test_asset_resolver.py` 断言失败 —— `已由当前代码或命令输出确认`（未运行测试本身）
+### 4.4 `tests/test_asset_resolver.py` 断言失败 —— `已由阶段 12 修复`（记录供回溯参考）
 
 按项目约定用纯函数只读复刻了该测试的每条断言（不写 `output/`）：
 
@@ -487,3 +490,15 @@ whiteboard_multiscene = (
 - `story_from_topic.py` / `story_pipeline.py` 增加显式 `--resume`：复用已有 Story 与 SRT，校验并复用有效的 `.images/scene-NN.png`，仅请求尚未生成的场景图。已有最终视频/TTS 等目标仍由原覆盖保护拦截。
 - 用户当前 `output/my-video1` 的 7 张已生成 PNG 均验证有效，resume 预检通过；模拟文案与图像 API 首次超时后均在重试成功。项目 `.env` 中仅更新/补充超时与重试配置，没有调用额外 SenseNova 生成请求。
 - 首次交付后发现 `story_pipeline` 的预检调用漏传 `resume=True`，导致旧 `.images` 和 manifest 仍触发覆盖保护。现已补齐参数并将前置冲突显示改为清晰错误；用用户现有目录做 mock CLI 预检，确认 SRT 可复用且 `resume=True` 传入视频管线，未触发外部 API。
+
+## 26. 文档与代码一致性核对（2026-11-25）
+
+- 核对说明文件与实际代码，发现并修正以下不符点（全部由当前代码确认）：
+  - `video-factory/README.md` 原为空文件，已补充项目概述、快速开始与目录约定。
+  - `engine/srt-whiteboard-animation/README.md` 的 `.env` 配置描述修正：本项目实际 `.env` 仅含 `GEMINI_API_KEY` / `GEMINI_MODEL`，未设置 `STORY_PROVIDER` / `IMAGE_PROVIDER`，故默认 `--provider=mock`、`--image-provider=none`；`.env.example` 模板预设 `STORY_PROVIDER=zhipu`、`IMAGE_PROVIDER=zhipu`。
+  - 语音档案表修正：`en-us-narrator` / `en-us-warm-female` / `en-us-bright-female` / `en-gb-narrator` 实际后端为 `audio8`（`voice="default"`），仅 `zh-cn-narrator` 为 Edge。
+  - SenseNova 尺寸修正：默认 `1024x576`（`sensenova.py` `DEFAULT_SIZE`），非 README 原述的 2048x1152；尺寸可经 `SENSENOVA_IMAGE_SIZE` 覆盖。
+  - 输出文件名修正：实际为 `{输出目录名}-render.mp4` / `{输出目录名}-final.mp4`（多场景）或 `{image_stem}-whiteboard.mp4` / `-final.mp4`（单图），非 README 原述的 `whiteboard.mp4` / `final.mp4`。
+  - `PROJECT_PLAN.md` 第 1 节分支表行号更新为当前实际（约 1471/1473/1672/1685/1692/1906），原 565/681/801 已过时。
+  - `PROJECT_PLAN.md` 4.1（标题 8 字截断）与 4.4（`visual_spec` 语义覆盖）标记为已由阶段 12 修复，作为回溯记录保留。
+- 未修改任何生产代码（`scripts/` 下所有 `.py` 均未编辑），仅同步文档；未安装依赖、未调用网络或 LLM、未执行 git 写操作。

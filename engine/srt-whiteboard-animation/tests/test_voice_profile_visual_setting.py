@@ -47,8 +47,8 @@ def test_auto_profile_follows_narration_language():
     assert zh.provider == "audio8", zh
     assert en.name == "en-us-narrator", en
     assert en.language.startswith("en")
-    assert en.provider == "edge"
-    assert en.voice == "en-US-AndrewNeural"
+    assert en.provider == "audio8"
+    assert en.voice == "default"
 
 
 def test_profile_overrides_and_errors():
