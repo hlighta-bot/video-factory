@@ -25,6 +25,7 @@ import argparse
 import json
 from pathlib import Path
 
+from config_loader import apply_config
 from image_generation import IMAGE_PROVIDER_NAMES, default_image_provider
 from story_schema import StoryValidationError, validate_story
 from story_to_srt import DEFAULT_PAUSE_MS, DEFAULT_CHARS_PER_SECOND, write_srt_from_story
@@ -85,6 +86,10 @@ def main_cli(argv=None) -> int:
         default=None,
         help="Optional enhanced scene_visual JSON path; forwarded to video_pipeline",
     )
+    # 内置默认值 < 配置文件 < 命令行：--config 由 apply_config 注册。
+    # 下游（story_from_topic）已应用过的配置在此重复应用是幂等的；
+    # 命令行显式值始终优先于配置文件。
+    apply_config(parser, list(argv) if argv is not None else None)
     args = parser.parse_args(argv)
 
     if args.image and args.image_provider != "none":

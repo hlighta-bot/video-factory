@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from config_loader import apply_config
 from merge_scenes import main as merge_scenes_main
 from image_generation import (
     DEFAULT_PROVIDER_CHAIN,
@@ -2861,6 +2862,8 @@ def main_cli(argv=None):
     parser.add_argument("--background-map", help="JSON file mapping scene id -> background image path (cinematic mode)")
     parser.add_argument("--group-target", type=int, default=8000, help="Target scene duration in ms for SRT grouping")
     parser.add_argument("--resume", action="store_true", help="Resume an interrupted image run, reusing valid scene images")
+    # 内置默认值 < 配置文件 < 命令行（旧 3 位置参数兼容分支不走这里，保持原行为）。
+    apply_config(parser, args)
     parsed = parser.parse_args(args)
 
     if parsed.list_voices:

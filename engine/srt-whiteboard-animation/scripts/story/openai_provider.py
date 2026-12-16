@@ -11,6 +11,11 @@ import urllib.request
 from .base import StoryProvider
 from .config import load_project_env
 
+try:  # scripts/ 位于 sys.path 时（直接运行脚本 / PYTHONPATH=scripts / 测试）
+    from config_loader import load_prompt
+except ImportError:  # scripts 被当作包导入时（如 scripts.story.openai_provider）
+    from ..config_loader import load_prompt  # type: ignore[no-redef]
+
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MODEL = "gpt-4o-mini"
 DEFAULT_TIMEOUT = 300.0
@@ -146,4 +151,4 @@ class OpenAIChatProvider(StoryProvider):
         return raw
 
     def generate(self, topic: str) -> str:
-        return self.chat(SYSTEM_PROMPT, topic, temperature=0.0)
+        return self.chat(load_prompt("system", SYSTEM_PROMPT), topic, temperature=0.0)

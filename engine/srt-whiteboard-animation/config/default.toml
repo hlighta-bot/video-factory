@@ -1,0 +1,106 @@
+# =====================================================================
+# video-factory 默认配置模板（TOML）
+#
+# 本文件是"干净模板"：其中每个启用的键都等于对应 CLI 参数的内置默认值，
+# 直接启用不会改变任何行为。请勿在此写个人运行参数。
+#
+# 配置文件选取优先级（高到低）：
+#   1. 命令行显式 --config <path>
+#   2. 环境变量 S2V_CONFIG
+#   3. config/local.toml（存在则用；个人参数放这里，已被 .gitignore 忽略）
+#   4. config/default.toml（即本文件）
+#
+# 参数生效优先级（低到高）：内置默认值 < 配置文件 < 命令行。
+#
+# 键名 == 各 CLI 参数的 dest（argparse 推导），可直接对应命令行参数：
+#   provider        <-> --provider
+#   enhance         <-> --enhance
+#   temperature     <-> --temperature
+#   chars_per_second<-> --chars-per-second
+#   pause_ms        <-> --pause-ms
+#   output_dir      <-> --output-dir
+#   renderer        <-> --renderer
+#   tts             <-> --tts
+#   voice_profile   <-> --voice-profile
+#   visual_setting  <-> --visual-setting
+#   image_provider  <-> --image-provider
+#   group_target    <-> --group-target
+#
+# 未知键会被忽略并告警（不会报错），一份配置可被三个入口共用。
+# 路径类键（output_dir / output / story_output / srt_output / image / env_py）
+#   若是相对路径，统一基于 ENGINE_ROOT（即本目录的上一级）解析。
+#
+# 想改个人参数：复制 config/local.toml.example 为 config/local.toml 后编辑，
+#   不要直接改本模板。
+# =====================================================================
+
+# ---- 故事生成 ---------------------------------------------------------
+
+# 主题提示词（必填）。默认注释掉，由命令行 --topic 传入，或在
+# config/local.toml 中设置。
+# topic = ""
+
+# Story provider（合法取值：mock / openai / grok / gemini / zhipu / ollama）
+#
+# 为什么默认注释掉：内置默认值是动态的 —— 由环境变量 $STORY_PROVIDER 决定，
+# 未设置时回退 "mock"（见 scripts/story_from_topic.py 的
+# `default=os.getenv("STORY_PROVIDER", "mock")`）。配置文件是静态的，无法表达
+# "跟随环境变量"。若在此写死 provider = "mock"，会覆盖 .env 里的 STORY_PROVIDER，
+# 导致真实 provider 无法通过环境变量启用，改变原行为。
+#
+# 如需固定 provider：在 config/local.toml 中取消下面这行的注释并填写，
+# 或用命令行 --provider 覆盖（优先级最高）。
+# provider = ""
+
+# 是否启用两阶段增强故事生成（结构设计 + 场景写作 + 场景视觉策划）
+enhance = false
+
+# 故事生成采样温度（0.0 = 确定性）
+temperature = 0.0
+
+# 故事 -> SRT 语速（字符/秒）
+chars_per_second = 5.0
+
+# 句间停顿（毫秒）
+pause_ms = 250
+
+# ---- 视频渲染 ---------------------------------------------------------
+
+# 输出目录（相对路径基于 ENGINE_ROOT，即项目根）
+output_dir = "output/phase32-mvp"
+
+# 渲染器：auto / whiteboard / svg / manim / cinematic
+renderer = "auto"
+
+# TTS provider：audio8 / auto / edge / espeak / piper（省略时由 voice-profile 决定）
+# 与 provider 同理，默认注释掉以保留"跟随内置默认/环境"的行为。
+# tts = ""
+
+# 旁白语音预设
+voice_profile = "auto"
+
+# 全片视觉设定：auto / none / JSON 路径
+visual_setting = "auto"
+
+# 场景图像生成 provider（合法取值：none / sensenova / zhipu / auto）
+#
+# 为什么默认注释掉：内置默认值是动态的 —— 由环境变量 $IMAGE_PROVIDER 决定，
+# 未设置时回退 "none"（见 scripts/image_generation/__init__.py 的
+# `default_image_provider()`）。配置文件是静态的，无法表达"跟随环境变量"。
+# 若在此写死 image_provider = "none"，会覆盖 .env 里的 IMAGE_PROVIDER，
+# 改变原行为。
+#
+# 如需固定 provider：在 config/local.toml 中设置，或用命令行 --image-provider 覆盖。
+# image_provider = ""
+
+# SRT 分组目标时长（毫秒，仅 video_pipeline 使用）
+group_target = 8000
+
+# ---- Prompt 文件 ------------------------------------------------------
+
+[prompts]
+# 各 Prompt 文件的路径（相对 ENGINE_ROOT 或绝对路径）。
+# 不配置则用 prompts/structure.md、prompts/scenes.md、prompts/system.md。
+structure = "prompts/structure.md"
+scenes = "prompts/scenes.md"
+system = "prompts/system.md"

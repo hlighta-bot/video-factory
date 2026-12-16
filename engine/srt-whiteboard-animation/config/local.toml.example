@@ -1,0 +1,61 @@
+# =====================================================================
+# 个人本地配置示例（TOML）
+#
+# 用法：复制本文件为 config/local.toml 后按需修改（local.toml 已被 .gitignore 忽略）。
+#   cp config/local.toml.example config/local.toml
+#
+# 只需写与默认值不同的键；未写的键自动取 config/default.toml 或内置默认值。
+# 配置生效优先级（低到高）：内置默认值 < 配置文件 < 命令行。
+# 配置文件自身选取优先级（高到低）：
+#   显式 --config > $S2V_CONFIG > config/local.toml > config/default.toml
+# =====================================================================
+
+# ---- 常用个人参数 -----------------------------------------------------
+
+# 主题提示词（必填参数，设定后可不带 --topic 运行）
+# topic = "火箭发射"
+
+# Story provider（mock / openai / grok / gemini / zhipu / ollama）
+# 注意：这里写了固定值就会覆盖环境变量 $STORY_PROVIDER。
+# provider = "gemini"
+
+# 输出目录（相对路径基于 ENGINE_ROOT）
+# output_dir = "output/phase32-mvp"
+
+# ---- 其它可选项（同样只需按需取消注释） -------------------------------
+
+# 是否启用两阶段增强故事生成
+# enhance = false
+
+# 采样温度（0.0 = 确定性）
+# temperature = 0.0
+
+# 语速（字符/秒）与句间停顿（毫秒）
+# chars_per_second = 5.0
+# pause_ms = 250
+
+# 渲染器：auto / whiteboard / svg / manim / cinematic
+# renderer = "auto"
+
+# TTS provider：audio8 / auto / edge / espeak / piper
+# tts = "audio8"
+
+# 旁白语音预设
+# voice_profile = "auto"
+
+# 全片视觉设定：auto / none / JSON 路径
+# visual_setting = "auto"
+
+# 图像生成 provider：none / sensenova / zhipu / auto
+# 注意：这里写了固定值就会覆盖环境变量 $IMAGE_PROVIDER。
+# image_provider = "sensenova"
+
+# SRT 分组目标时长（毫秒，仅 video_pipeline 使用）
+# group_target = 8000
+
+# ---- Prompt 文件（可自定义 Prompt 路径） ------------------------------
+
+# [prompts]
+# structure = "prompts/structure.md"
+# scenes = "prompts/scenes.md"
+# system = "prompts/system.md"

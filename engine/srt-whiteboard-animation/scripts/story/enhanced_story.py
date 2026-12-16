@@ -37,6 +37,11 @@ from .base import StoryProvider
 from .config import load_project_env
 from .script_studio.llm import ChatRequest, ScriptLLM
 
+try:  # scripts/ 位于 sys.path 时（直接运行脚本 / PYTHONPATH=scripts / 测试）
+    from config_loader import load_prompt
+except ImportError:  # scripts 被当作包导入时（如 scripts.story.enhanced_story）
+    from ..config_loader import load_prompt  # type: ignore[no-redef]
+
 
 # ---------------------------------------------------------------------------
 # 阶段一：故事结构设计
@@ -188,14 +193,18 @@ def generate_enhanced_story(
     llm = ScriptLLM(provider, max_output_tokens=None, provider_name=name)
 
     # --- 阶段一：结构 ---
-    structure_user = STRUCTURE_PROMPT.replace("<TOPIC>", topic.strip())
+    structure_user = load_prompt("structure", STRUCTURE_PROMPT).replace(
+        "<TOPIC>", topic.strip()
+    )
     structure_raw = _llm_chat(llm, structure_user, "structure", temperature)
     structure = _parse_json_object(structure_raw)
     beats = _validate_structure(structure)
 
     # --- 阶段二：场景写作 + 视觉策划 ---
     structure_json = json.dumps(structure, ensure_ascii=False)
-    scenes_user = SCENES_PROMPT.replace("<STRUCTURE>", structure_json)
+    scenes_user = load_prompt("scenes", SCENES_PROMPT).replace(
+        "<STRUCTURE>", structure_json
+    )
     scenes_raw = _llm_chat(llm, scenes_user, "scenes", temperature)
     scenes = _parse_json_object(scenes_raw)
 

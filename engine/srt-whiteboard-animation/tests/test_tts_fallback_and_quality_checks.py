@@ -34,6 +34,18 @@ class FallbackAndQualityChecks(unittest.TestCase):
         with self.assertRaises(ValueError):
             provider._speed_wpm("fast")
 
+    def test_espeak_maps_audio8_default_placeholder_to_zh(self):
+        # auto 语音预设解析为 zh-cn-natural -> voice="default"（audio8 占位音色），
+        # 该占位音色对 eSpeak 无效；Provider 应把它映射为可用的 zh 音色，
+        # 使 `--voice-profile auto --tts espeak` 不再因无效音色失败。
+        for raw in ("default", "", None):
+            with self.subTest(voice=raw):
+                self.assertEqual(EspeakTTSProvider(voice=raw).voice, "zh")
+        # 显式英文音色仍原样保留
+        self.assertEqual(EspeakTTSProvider(voice="en-us").voice, "en-us")
+        # zh- 前缀继续映射为 zh（历史行为）
+        self.assertEqual(EspeakTTSProvider(voice="zh-CN-XiaoxiaoNeural").voice, "zh")
+
     def test_mock_provider_starts_without_gemini_sdk(self):
         with patch.dict(sys.modules, {"google": None}):
             provider = create_story_provider("mock")

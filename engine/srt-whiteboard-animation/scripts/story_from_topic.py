@@ -53,6 +53,7 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
+from config_loader import DEFAULT_CONFIG, apply_config
 from image_generation import IMAGE_PROVIDER_NAMES, default_image_provider
 from story.config import load_project_env
 from story.enhanced_story import (
@@ -71,6 +72,11 @@ from story_to_srt import DEFAULT_CHARS_PER_SECOND, DEFAULT_PAUSE_MS
 ENGINE_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUTPUT_DIR = ENGINE_ROOT / "output" / "phase32-mvp"
 DEFAULT_STORY_FILENAME = "story.json"
+
+# Enhanced story generation sampling temperature. 0.0 keeps the
+# pre-refactor deterministic behaviour; overridable via --temperature or
+# the `temperature` key in the TOML config.
+DEFAULT_TEMPERATURE = 0.0
 
 # Historical Phase 32 output directories that already contain accepted reports
 # and finished videos. Writing into these by default would clobber prior
@@ -177,15 +183,23 @@ def build_story_json(topic: str, provider_name: str) -> dict:
     return generate_story(topic, provider, provider_name=provider_name)
 
 
-def _generate_enhanced_story(topic: str, provider_name: str) -> dict:
+def _generate_enhanced_story(
+    topic: str, provider_name: str, temperature: float = DEFAULT_TEMPERATURE
+) -> dict:
     """Two-stage enhanced story generation, delegating to enhanced_story.
 
     Reuses create_story_provider so no provider logic is duplicated; the
     enhanced module wraps it with ScriptLLM (truncation detection + retry).
+
+    temperature 由 --temperature / 配置文件 temperature 键提供，默认 0.0
+    （与改造前的确定性行为一致）。
     """
     provider = create_story_provider(provider_name)
     return generate_enhanced_story(
-        topic, provider, provider_name=provider_name, temperature=0.0
+        topic,
+        provider,
+        provider_name=provider_name,
+        temperature=temperature,
     )
 
 
@@ -220,6 +234,7 @@ def _dispatch_to_video_pipeline(
     voice_profile: str = "auto",
     visual_setting: str = "auto",
     scene_visual_path: str | None = None,
+    config_path: str | None = None,
 ) -> int:
     """Call story_pipeline.main_cli with the flags this CLI exposes.
 
@@ -259,6 +274,9 @@ def _dispatch_to_video_pipeline(
     if scene_visual_path is not None:
         argv += ["--scene-visual", scene_visual_path]
     argv += ["--voice-profile", voice_profile, "--visual-setting", visual_setting]
+    # 仅在用户显式指定了非默认配置文件时向下游转发，避免下游重复加载默认配置。
+    if config_path is not None and Path(config_path).resolve() != Path(DEFAULT_CONFIG).resolve():
+        argv += ["--config", config_path]
     return story_pipeline_main(argv)
 
 
@@ -401,13 +419,25 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Resume an interrupted run from its existing story.json, SRT, and valid SenseNova images",
     )
     parser.add_argument(
+        "--temperature",
+        type=float,
+        default=DEFAULT_TEMPERATURE,
+        help=(
+            "Sampling temperature for the two-stage enhanced story generation "
+            f"(default: {DEFAULT_TEMPERATURE}, deterministic). "
+            "Only used together with --enhance."
+        ),
+    )
+    parser.add_argument(
         "--enhance",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=False,
         help=(
             "Generate the story in two stages (structure design + scene writing) "
             "with per-scene visual planning, then forward scene_visual to the "
             "image pipeline. Improves story causality, visual continuity, and "
-            "story-image association."
+            "story-image association. Use --no-enhance to override a config file "
+            "that enables it."
         ),
     )
     return parser
@@ -415,6 +445,8 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
+    # 内置默认值 < 配置文件 < 命令行：--config 由 apply_config 注册。
+    apply_config(parser, list(argv) if argv is not None else None)
     args = parser.parse_args(argv)
 
     if not args.topic.strip():
@@ -484,7 +516,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         try:
             if args.enhance:
-                enhanced = _generate_enhanced_story(args.topic.strip(), args.provider)
+                enhanced = _generate_enhanced_story(
+                    args.topic.strip(), args.provider, temperature=args.temperature
+                )
                 story = enhanced["story"]
                 scene_visual = enhanced["scene_visual"]
                 scene_visual_path = str(output_dir / "scene-visual.json")
@@ -523,6 +557,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         voice_profile=args.voice_profile,
         visual_setting=args.visual_setting,
         scene_visual_path=scene_visual_path,
+        config_path=args.config,
     )
     if exit_code != 0:
         print(f"[err] downstream pipeline exited with code {exit_code}", file=sys.stderr)

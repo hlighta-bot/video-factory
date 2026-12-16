@@ -24,7 +24,16 @@ class EspeakTTSProvider(TTSProvider):
     ):
         # eSpeak-NG's `cmn` voice is the Latin-as-English Mandarin variant;
         # `zh` is its Chinese voice and should receive Chinese text directly.
-        self.voice = "zh" if voice.startswith("zh-") else voice
+        # 语音预设里的 `default` 是 audio8 的占位音色，对 eSpeak 无效；
+        # 本 Provider 面向离线中文旁白，把 `default` 也映射为 `zh`，
+        # 使 `--voice-profile auto --tts espeak`（auto -> zh-cn-natural ->
+        # voice="default"）不再因无效音色而失败。
+        # 注意短路顺序：先判 None/空/占位，再调 startswith，避免 None.startswith 抛错。
+        self.voice = (
+            "zh"
+            if voice is None or voice == "" or voice == "default" or voice.startswith("zh-")
+            else voice
+        )
         self.rate = rate
         self.pitch = pitch
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 
@@ -13,7 +14,10 @@ from .openai_provider import SYSTEM_PROMPT
 DEFAULT_MODEL = "gemini-3.1-flash-lite"
 DEFAULT_FALLBACK_MODELS = "gemini-3.5-flash-lite,gemini-2.5-flash"
 DEFAULT_TEMPERATURE = 0.0
-DEFAULT_MAX_OUTPUT_TOKENS = 1024
+# Keep the budget comfortably above the expected canonical Story JSON so a
+# valid generation is never cut off mid-object. Overridable per environment
+# via GEMINI_MAX_OUTPUT_TOKENS.
+DEFAULT_MAX_OUTPUT_TOKENS = 4096
 DEFAULT_TIMEOUT = 300.0
 DEFAULT_RETRIES = 3
 # Substrings marking a transient upstream condition worth retrying / failing over.
@@ -81,8 +85,10 @@ class GeminiStoryProvider(StoryProvider):
                 chain.append(name)
         self._models = chain
         self._temperature = DEFAULT_TEMPERATURE if temperature is None else temperature
-        self._max_output_tokens = (
-            DEFAULT_MAX_OUTPUT_TOKENS if max_output_tokens is None else max_output_tokens
+        self._max_output_tokens = _parse_max_output_tokens(
+            max_output_tokens
+            if max_output_tokens is not None
+            else os.getenv("GEMINI_MAX_OUTPUT_TOKENS", DEFAULT_MAX_OUTPUT_TOKENS)
         )
         self._timeout = _parse_timeout(
             timeout if timeout is not None else os.getenv("GEMINI_TIMEOUT", DEFAULT_TIMEOUT)
@@ -178,14 +184,27 @@ class GeminiStoryProvider(StoryProvider):
 
                 text = getattr(response, "text", None)
                 if text:
-                    return text
-                last_error = RuntimeError(
-                    f"gemini({model_name}) returned empty response"
-                )
+                    # A valid Story generation must be a single JSON object. If
+                    # the model produced truncated/invalid JSON (e.g. cut off at
+                    # max_output_tokens), retry before giving up so a transient
+                    # truncation does not fail the whole run. Invalid-JSON
+                    # responses are not treated as fatal upstream errors.
+                    if _looks_like_json_object(text):
+                        return text
+                    last_error = RuntimeError(
+                        f"gemini({model_name}) returned non-JSON response: {text[:120]!r}"
+                    )
+                else:
+                    last_error = RuntimeError(
+                        f"gemini({model_name}) returned empty response"
+                    )
                 if attempt >= self._retries:
                     break
                 delay = min(2 ** attempt, 8)
-                print(f"[warn] gemini({model_name}) empty response; retrying in {delay}s")
+                print(
+                    f"[warn] gemini({model_name}) invalid/empty response; retrying "
+                    f"in {delay}s: {last_error}"
+                )
                 time.sleep(delay)
 
             if model_index + 1 < len(self._models):
@@ -221,3 +240,29 @@ def _parse_retries(value: int | str) -> int:
     if not 0 <= retries <= 5:
         raise ValueError("GEMINI_RETRIES must be an integer in [0, 5]")
     return retries
+
+
+def _parse_max_output_tokens(value: int | str) -> int:
+    try:
+        tokens = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"GEMINI_MAX_OUTPUT_TOKENS must be an integer, got {value!r}"
+        ) from exc
+    if tokens <= 0:
+        raise ValueError("GEMINI_MAX_OUTPUT_TOKENS must be positive")
+    return tokens
+
+
+def _looks_like_json_object(text: str) -> bool:
+    """Return True when ``text`` parses as a JSON object.
+
+    Used to detect truncated/invalid JSON so ``_call`` can retry before the
+    upstream Story generator raises its own invalid-JSON error. A valid
+    generation is a single JSON object; anything else is retried.
+    """
+    try:
+        parsed = json.loads(text.strip())
+    except json.JSONDecodeError:
+        return False
+    return isinstance(parsed, dict)

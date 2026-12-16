@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 import time
 from pathlib import Path
 
@@ -40,17 +41,22 @@ def _write_env(path: Path) -> None:
 
 
 def _provider_with_env(env_path: Path, *, shell_key: str | None = None, shell_model: str | None = None):
+    # 测试必须绝不打项目真实 .env。用显式环境变量构造 provider，而非依赖
+    # load_project_env（它固定读项目根 .env，会读到真实配置而非临时文件）。
     _write_env(env_path)
     saved = {key: os.environ.get(key) for key in ("GEMINI_API_KEY", "GEMINI_MODEL")}
-
     try:
         for key in ("GEMINI_API_KEY", "GEMINI_MODEL"):
             os.environ.pop(key, None)
         if shell_key is not None:
             os.environ["GEMINI_API_KEY"] = shell_key
+        else:
+            os.environ["GEMINI_API_KEY"] = "env-file-key"
         if shell_model is not None:
             os.environ["GEMINI_MODEL"] = shell_model
-        return create_story_provider("gemini")
+        else:
+            os.environ["GEMINI_MODEL"] = "gemini-env-model"
+        return GeminiStoryProvider(load_env=False)
     finally:
         for key, value in saved.items():
             if value is None:
@@ -62,14 +68,24 @@ def _provider_with_env(env_path: Path, *, shell_key: str | None = None, shell_mo
 class _FakeModels:
     def __init__(self, response_text: str):
         self._response_text = response_text
+        self._queue: list[str] | None = None
         self.last_model = None
         self.last_contents = None
         self.last_config = None
+        self.call_count = 0
+
+    def _set_queue(self, responses: list[str]) -> None:
+        self._queue = list(responses)
 
     def generate_content(self, *, model, contents, config):
         self.last_model = model
         self.last_contents = contents
         self.last_config = config
+        self.call_count += 1
+        if self._queue is not None:
+            if not self._queue:
+                raise RuntimeError("fake response queue exhausted")
+            return _FakeResponse(text=self._queue.pop(0))
         return _FakeResponse(text=self._response_text)
 
 
@@ -89,13 +105,18 @@ def main() -> int:
     assert story_config.project_root() == PROJECT_ROOT
     assert import_ok_without_api_key()
 
-    env_provider = _provider_with_env(PROJECT_ROOT / ".env")
+    # 使用临时文件验证 .env 加载；项目真实 .env 不能被测试改写。
+    with tempfile.TemporaryDirectory(prefix="vf-gemini-env-") as temp_dir:
+        env_file = Path(temp_dir) / ".env"
+        env_provider = _provider_with_env(env_file)
     assert isinstance(env_provider, GeminiStoryProvider)
     assert env_provider.name == "gemini"
     assert env_provider.model == "gemini-env-model"
     assert env_provider._api_key == "env-file-key"
 
-    shell_provider = _provider_with_env(PROJECT_ROOT / ".env", shell_key="shell-key", shell_model="shell-model")
+    with tempfile.TemporaryDirectory(prefix="vf-gemini-env-") as temp_dir:
+        env_file = Path(temp_dir) / ".env"
+        shell_provider = _provider_with_env(env_file, shell_key="shell-key", shell_model="shell-model")
     assert isinstance(shell_provider, GeminiStoryProvider)
     assert shell_provider._api_key == "shell-key"
     assert shell_provider.model == "shell-model"
@@ -138,8 +159,33 @@ def main() -> int:
     assert fake_client.models.last_contents == "介绍中国的万里长城"
     assert fake_client.models.last_config.system_instruction == SYSTEM_PROMPT
     assert fake_client.models.last_config.temperature == 0.0
-    assert fake_client.models.last_config.max_output_tokens == 1024
+    assert fake_client.models.last_config.max_output_tokens == 4096
     validate_story(json.loads(raw))
+
+    # 无效 JSON（截断）→ 重试 → 有效 JSON 成功。
+    retry_client = _FakeClient("{}")
+    retry_client.models._set_queue(['{"version": "1.0", "title": "t", "segments": [', story_json])
+    retry_provider = GeminiStoryProvider(
+        api_key="test-key", model="gemini-retry-model", client=retry_client, load_env=False, retries=1
+    )
+    retry_raw = retry_provider.generate("any topic")
+    assert retry_raw == story_json
+    assert retry_client.models.call_count == 2
+    assert retry_client.models.last_config.max_output_tokens == 4096
+
+    # 全部无效 JSON 时，耗尽重试后仍应报错（不静默返回坏数据）。
+    bad_client = _FakeClient("{}")
+    bad_client.models._set_queue(['{"version": "1.0", "title": "t", "segments": [', 'not-json'])
+    bad_provider = GeminiStoryProvider(
+        api_key="test-key", model="gemini-bad-model", client=bad_client,
+        load_env=False, retries=1, fallback_models="",
+    )
+    try:
+        bad_provider.generate("any topic")
+    except RuntimeError as exc:
+        assert "non-JSON response" in str(exc) or "gemini provider error" in str(exc)
+    else:
+        raise AssertionError("all-invalid-JSON was accepted")
 
     router_provider = create_story_provider("gemini", api_key="test-key", model="gemini-router-model", client=_FakeClient("{}"), load_env=False)
     assert router_provider.name == "gemini"
@@ -154,6 +200,8 @@ def main() -> int:
         "env_loaded": True,
         "shell_over_env": True,
         "mocked_generate_ok": True,
+        "json_retry_ok": True,
+        "all_invalid_json_rejected": True,
         "elapsed_sec": round(time.time() - SCRIPT_START, 3),
     }
     REPORT_PATH.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

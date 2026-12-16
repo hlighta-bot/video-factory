@@ -58,7 +58,9 @@ class GeminiResilienceTests(unittest.TestCase):
         self.assertEqual(client.models.calls, ["primary-model", "primary-model", "backup-model"])
 
     def test_success_on_first_attempt_skips_fallbacks(self):
-        client = _Client(lambda model, _n: "text")
+        # generate() 契约返回可解析为 Story JSON 的对象；"text" 不是合法
+        # Story 响应（非 JSON 会被 _call 视为无效并重试），故用合法 JSON 对象。
+        client = _Client(lambda model, _n: '{"ok": true}')
         provider = GeminiStoryProvider(
             api_key="k",
             model="primary-model",
@@ -67,7 +69,7 @@ class GeminiResilienceTests(unittest.TestCase):
             client=client,
             load_env=False,
         )
-        self.assertEqual(provider.generate("topic"), "text")
+        self.assertEqual(provider.generate("topic"), '{"ok": true}')
         self.assertEqual(client.models.calls, ["primary-model"])
 
     def test_non_transient_error_does_not_failover(self):

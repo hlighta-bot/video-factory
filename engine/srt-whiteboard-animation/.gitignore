@@ -16,3 +16,6 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# 个人本地配置（模板请用 config/default.toml，示例见 config/local.toml.example）
+config/local.toml
