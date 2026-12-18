@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import threading
 import time
@@ -19,6 +20,11 @@ DEFAULT_AUDIO8_URL = "http://127.0.0.1:8024"
 DEFAULT_HUB_SCRIPT = Path("/home/hqb/ai-apps/tts-hub/run_server.sh")
 DEFAULT_AUDIO8_SCRIPT = Path("/home/hqb/ai-apps/audio8-tts-onnx-0.1b/serve_8024.sh")
 _START_LOCK = threading.Lock()
+# Audio8 exposes a single fixed speaker, so a deep narrator register cannot be
+# selected by voice id.  A pitch request is instead applied to the rendered
+# speech with ffmpeg; two hertz of the Edge-style pitch scale maps to one
+# semitone, which is enough to move an ordinary voice into a documentary range.
+_PITCH_HZ_PER_SEMITONE = 2.0
 
 
 class Audio8TTSProvider(TTSProvider):
@@ -33,7 +39,7 @@ class Audio8TTSProvider(TTSProvider):
         self,
         voice: str = "default",
         rate: str = "-10%",
-        pitch: str = "-1Hz",
+        pitch: str = "+0Hz",
         *,
         hub_url: str | None = None,
         audio8_url: str | None = None,
@@ -47,6 +53,7 @@ class Audio8TTSProvider(TTSProvider):
         self.rate = rate
         self.pitch = pitch
         self.speed = _rate_to_speed(rate)
+        self._pitch_semitones = _pitch_to_semitones(pitch)
         self.hub_url = (hub_url or os.getenv("TTS_HUB_URL") or DEFAULT_HUB_URL).rstrip("/")
         self.audio8_url = (
             audio8_url or os.getenv("AUDIO8_SERVICE_URL") or DEFAULT_AUDIO8_URL
@@ -64,10 +71,11 @@ class Audio8TTSProvider(TTSProvider):
         self._request_count = 0
         self._chunk_count = 0
         self._warnings: list[str] = []
-        if pitch and pitch not in {"0", "0Hz", "+0Hz", "-0Hz"}:
-            warning = f"Audio8 does not support pitch; ignored requested pitch {pitch}"
-            self._warnings.append(warning)
-            print(f"[warn] {warning}")
+        if self._pitch_semitones and not _ffmpeg_available():
+            self._warn(
+                "ffmpeg was not found; Audio8 pitch shifts are disabled and "
+                f"requested pitch {pitch} is ignored"
+            )
 
     @property
     def service_url(self) -> str:
@@ -189,7 +197,86 @@ class Audio8TTSProvider(TTSProvider):
         temporary = target.with_name(target.name + ".part")
         temporary.write_bytes(audio)
         temporary.replace(target)
+        self._apply_pitch_shift(target)
         return target
+
+    def _warn(self, message: str) -> None:
+        self._warnings.append(message)
+        print(f"[warn] {message}")
+
+    def _apply_pitch_shift(self, target: Path) -> None:
+        """Shift rendered speech in pitch while preserving its duration.
+
+        ``asetrate`` changes the pitch (and shortens the stream), ``atempo``
+        restores the original duration and ``aresample`` restores the sample
+        rate.  A failed post-processing step keeps the unmodified speech so a
+        missing or broken ffmpeg never aborts the whole video run.
+        """
+        if not self._pitch_semitones:
+            return
+        ratio = 2.0 ** (self._pitch_semitones / 12.0)
+        rate = float(self.sample_rate)
+        # ffmpeg infers the output container from the extension, so the scratch
+        # file must carry the real one; the target keeps its own name.
+        temporary = target.with_name(target.name + ".pitch.mp3")
+        command = [
+            "ffmpeg",
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            str(target),
+            "-filter:a",
+            (
+                f"asetrate={rate * ratio:.3f},"
+                f"atempo={1.0 / ratio:.6f},"
+                f"aresample={rate:.0f}"
+            ),
+            "-codec:a",
+            "libmp3lame",
+            "-q:a",
+            "3",
+            "-f",
+            "mp3",
+            str(temporary),
+        ]
+        try:
+            completed = subprocess.run(
+                command, capture_output=True, text=True, timeout=self.timeout_s
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            self._warn(f"Audio8 pitch shift skipped: {exc}")
+            return
+        if completed.returncode != 0 or not temporary.is_file():
+            temporary.unlink(missing_ok=True)
+            self._warn(
+                "Audio8 pitch shift failed, keeping the original pitch "
+                f"({(completed.stderr or '').strip()[:200]})"
+            )
+            return
+        temporary.replace(target)
+
+
+def _pitch_to_semitones(pitch: str) -> float:
+    """Convert an Edge-style ``-4Hz`` pitch string into a semitone offset."""
+    text = str(pitch or "").strip().replace("Hz", "")
+    try:
+        hertz = float(text)
+    except ValueError:
+        return 0.0
+    return hertz / _PITCH_HZ_PER_SEMITONE
+
+
+def _ffmpeg_available() -> bool:
+    """True when the ffmpeg binary used for pitch shifting can be found."""
+    return bool(_find_executable("ffmpeg"))
+
+
+def _find_executable(name: str) -> str | None:
+    """Locate ``name`` on PATH without raising when it is missing."""
+    resolved = shutil.which(name)
+    return resolved
 
 
 def _rate_to_speed(rate: str) -> float:

@@ -344,7 +344,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "Narration voice preset, forwarded to video_pipeline. "
             "auto picks en-us-narrator for Latin-script narration and "
-            "zh-cn-natural (local Audio8) for Chinese narration."
+            "zh-cn-deep-narrator (local Audio8 deep male) for Chinese narration."
         ),
     )
     parser.add_argument(

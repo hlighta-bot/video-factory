@@ -58,7 +58,7 @@ def main_cli(argv=None) -> int:
     parser.add_argument(
         "--voice-profile",
         default="auto",
-        help="Voice preset (en-us-narrator for Western audiences, zh-cn-narrator for Chinese)",
+        help="Voice preset (en-us-narrator for Western audiences, zh-cn-deep-narrator for Chinese)",
     )
     parser.add_argument("--voice", help="Override the voice id of the selected profile")
     parser.add_argument("--voice-rate", help="Override speaking rate, e.g. -8%%")

@@ -25,9 +25,11 @@ from dataclasses import dataclass, replace
 DEFAULT_VOICE_PROFILE = "auto"
 
 AUTO_EN_PROFILE = "en-us-narrator"
-# Chinese keeps the historical Audio8 default so existing Chinese videos
-# sound exactly as they did before the voice-profile layer was added.
-AUTO_ZH_PROFILE = "zh-cn-natural"
+# Chinese narration defaults to the local Audio8 voice pitched down two
+# semitones, which gives the deep, measured documentary register associated
+# with Chinese nature/documentary narration.  The previous default
+# (``zh-cn-natural``, unchanged pitch) stays available for backward use.
+AUTO_ZH_PROFILE = "zh-cn-deep-narrator"
 
 _CJK_RE = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 
@@ -121,7 +123,17 @@ VOICE_PROFILES = {
         pitch="+0Hz",
         notes="无网络时使用；英格兰北部口音",
     ),
-    # ---------------- Chinese (historical behavior) ----------------
+    # ---------------- Chinese ----------------
+    "zh-cn-deep-narrator": VoiceProfile(
+        name="zh-cn-deep-narrator",
+        label="中文深沉男声旁白（Audio8 本地降调，赵忠祥式）",
+        language="zh-CN",
+        provider="audio8",
+        voice="default",
+        rate="-15%",
+        pitch="-4Hz",
+        notes="本地 Audio8 降 2 个半音，语速放慢；低沉缓慢的纪录片男声质感",
+    ),
     "zh-cn-narrator": VoiceProfile(
         name="zh-cn-narrator",
         label="中文女声旁白（Edge 晓晓）",

@@ -755,8 +755,14 @@ def _create_tts_provider(name, voice_config=None):
 
 
 def _tts_pitch_label(provider, voice_config=None):
-    if getattr(provider, "backend_name", None) in {"audio8", "piper"}:
+    backend = getattr(provider, "backend_name", None)
+    if backend == "piper":
         return "unsupported (ignored)"
+    if backend == "audio8":
+        # Audio8 now applies pitch with a post-processing ffmpeg shift.
+        if getattr(provider, "_pitch_semitones", 0):
+            return getattr(provider, "pitch", None)
+        return "disabled (0Hz)"
     return getattr(provider, "pitch", None) or (
         voice_config.pitch if voice_config is not None else TTS_PITCH
     )
@@ -2781,7 +2787,7 @@ def _print_voice_profiles():
             f"  {profile.name:<24} {profile.language:<3} {profile.provider:<7} "
             f"{profile.voice:<28} rate={profile.rate:<6} {profile.label}"
         )
-    print("默认 auto：按字幕语种自动选择（中文 -> zh-cn-natural（Audio8，保持历史默认），其它 -> en-us-narrator）")
+    print("默认 auto：按字幕语种自动选择（中文 -> zh-cn-deep-narrator（Audio8 本地降调），其它 -> en-us-narrator）")
 
 
 def main_cli(argv=None):
